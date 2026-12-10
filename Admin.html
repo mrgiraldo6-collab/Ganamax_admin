@@ -56,7 +56,7 @@ input,textarea{width:100%;font:inherit;padding:12px 14px;border-radius:14px;bord
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { getAuth, signInWithEmailAndPassword, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
-import { getFirestore, collection, getDocs, getDoc, doc, query, orderBy, limit, updateDoc, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+import { getFirestore, collection, getDocs, getDoc, doc, query, orderBy, limit, updateDoc, deleteDoc, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
 const ADMIN = "contacto@ganamaxapp.com";
 const app = initializeApp({
@@ -79,7 +79,7 @@ const av = (n) => { const s = String(n || "?").trim(); let h = 0; for (const c o
 const ST = (k, d) => { try { return localStorage.getItem(k) ?? d; } catch (e) { return d; } };
 const SS = (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} };
 const shield = `<svg width="46" height="46" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.8"><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/><path d="M8.5 12l2.5 2.5 4.5-5"/></svg>`;
-let tab = "home", filt = "pendiente", ufilt = "top", W = [], U = [], q = "";
+let tab = "home", filt = "pendiente", ufilt = "top", W = [], U = [], S = {}, q = "";
 
 onAuthStateChanged(auth, async (user) => {
   if (!user) return login();
@@ -107,6 +107,7 @@ async function loadAll() {
   ]);
   W = w.docs.map((d) => ({ id: d.id, ...d.data() }));
   U = u.docs.map((d) => ({ uid: d.id, ...d.data() }));
+  try { const t = await getDocs(collection(db, "stats")); S = {}; t.docs.forEach((d) => (S[d.id] = d.data())); } catch (e) { S = {}; }
 }
 
 const sus = (u) => (u.pts || 0) >= 3000 || W.some((w) => w.uid === u.uid && typeof w.adPts === "number" && w.adPts >= 300);
@@ -114,12 +115,12 @@ const money = (a) => a.reduce((t, x) => t + (x.pts || 0) * 10, 0);
 
 function render() {
   const pend = W.filter((x) => x.status === "pendiente").length;
-  const nav = [["home", "🏠", "Panel"], ["ret", "🎁", "Canjes" + (pend ? " (" + pend + ")" : "")], ["usr", "👥", "Usuarios"], ["gan", "💰", "Ganancias"]];
+  const nav = [["home", "🏠", "Panel"], ["ret", "🎁", "Canjes" + (pend ? " (" + pend + ")" : "")], ["usr", "👥", "Usuarios"], ["uso", "📊", "Uso"], ["gan", "💰", "Ganancias"]];
   $("#app").innerHTML = `<div class="top"><b>GanaMax</b><span><span class="pill">ADMIN</span> <button class="o s" id="out">Salir</button></span></div><div id="body"></div>
   <div class="nav"><div>${nav.map((n) => `<button data-t="${n[0]}" class="${tab === n[0] ? "on" : ""}"><i>${n[1]}</i>${n[2]}</button>`).join("")}</div></div>`;
   $("#out").onclick = () => signOut(auth);
   document.querySelectorAll(".nav button").forEach((b) => (b.onclick = () => { tab = b.dataset.t; render(); }));
-  ({ home: viewHome, ret: viewRet, usr: viewUsr, gan: viewGan })[tab]();
+  ({ home: viewHome, ret: viewRet, usr: viewUsr, uso: viewUso, gan: viewGan })[tab]();
 }
 
 function retCard(w) {
@@ -224,7 +225,7 @@ function viewUsr() {
   $("#body").innerHTML = `<div class="hero">${shield}<div><b>Gestión de Usuarios</b><span>${U.length} usuarios · ${nsus} sospechosos</span></div></div>
   <input id="sq" placeholder="Buscar por nombre o UID" value="${esc(q)}">
   <div class="chips">${[["top", "Top"], ["hoy", "Activos hoy"], ["sosp", "Sospechosos"]].map((f) => `<button data-u="${f[0]}" class="${ufilt === f[0] ? "on" : ""} ${f[0] === "sosp" ? "red" : ""}">${f[1]}</button>`).join("")}</div>` +
-    list.slice(0, 100).map((u) => `<div class="card ${sus(u) ? "warn" : ""}" data-uid="${esc(u.uid)}"><div class="row"><div class="l">${av(u.name)}<div><b>${esc(u.name || "Sin nombre")}</b>${sus(u) ? ` <span class="badge rechazado">REVISAR</span>` : ""}
+    list.slice(0, 100).map((u) => `<div class="card ${sus(u) ? "warn" : ""}" data-uid="${esc(u.uid)}"><div class="row"><div class="l">${av(u.name)}<div><b>${esc(u.name || "Sin nombre")}</b>${sus(u) ? ` <span class="badge rechazado">REVISAR</span>` : ""}${u.blocked ? ` <span class="badge rechazado">BLOQUEADO</span>` : ""}
     <div class="mu">Anuncios semana: ${u.adsWeek || 0} · Canjes: ${(u.withdrawals || []).length}</div></div></div><span class="badge">${u.pts || 0} pts</span></div></div>`).join("") +
     `<p class="mu">Mostrando ${Math.min(list.length, 100)} de ${U.length}.</p>`;
   $("#sq").oninput = (e) => { q = e.target.value; viewUsr(); const i = $("#sq"); i.focus(); i.setSelectionRange(i.value.length, i.value.length); };
@@ -232,18 +233,50 @@ function viewUsr() {
   document.querySelectorAll("[data-uid]").forEach((c) => (c.onclick = () => userDetail(c.dataset.uid)));
 }
 
+const fmin = (v) => (v >= 60 ? Math.round(v / 60) + " min" : v + " s");
 function userDetail(uid) {
-  const u = U.find((x) => x.uid === uid), ws = W.filter((x) => x.uid === uid);
+  const u = U.find((x) => x.uid === uid), ws = W.filter((x) => x.uid === uid), st = S[uid] || {};
+  const keys = Object.keys(u).filter((k) => k !== "uid" && ["string", "number", "boolean"].includes(typeof u[k]));
+  const rows = (o, sec) => Object.keys(o || {}).length ? Object.entries(o).sort((a, b) => b[1] - a[1]).map(([k, v]) => `<div class="kv"><span>${esc(k)}</span><span>${sec ? fmin(v) : v + " pts"}</span></div>`).join("") : `<p class="mu">Sin datos todavía.</p>`;
   const el = document.createElement("div"); el.className = "sheet";
   el.innerHTML = `<div><div class="row"><b style="font-size:20px">Detalle de usuario</b><button class="o s" id="cl">Cerrar</button></div>
   <div class="hero" style="margin-top:12px">${av(u.name)}<div><b>${esc(u.name || "Sin nombre")}</b><span>${u.pts || 0} pts</span></div></div>
+  ${u.blocked ? `<div class="flag bad">Usuario bloqueado: no puede ganar puntos ni pedir canjes.</div>` : ""}
   ${sus(u) ? `<div class="flag warn">Marcado para revisar: 3000 puntos o más, o canje con muchos puntos de anuncios.</div>` : ""}
-  <div class="kv"><span>Anuncios esta semana</span><span>${u.adsWeek || 0}</span></div>
-  <div class="kv"><span>Último día activo</span><span>${esc(u.day || "")}</span></div>
+  <h3>Dar o quitar puntos</h3><input id="pa" type="number" inputmode="numeric" placeholder="Cantidad de puntos">
+  <div class="row"><button id="pg" style="flex:1">+ Dar</button><button id="pq" class="r" style="flex:1">− Quitar</button></div>
+  <h3>Datos del usuario</h3>${keys.map((k) => `<div class="mu">${esc(k)}</div><input data-k="${esc(k)}" data-t="${typeof u[k]}" value="${esc(u[k])}">`).join("")}
+  <button id="sv" style="width:100%">Guardar cambios</button>
+  <button id="bl" class="o" style="width:100%;margin-top:8px">${u.blocked ? "Desbloquear usuario" : "Bloquear usuario"}</button>
+  <button id="dl" class="r" style="width:100%;margin-top:8px">Eliminar usuario</button>
+  <h3>Puntos por sección</h3>${rows(st.ptsBy)}<h3>Tiempo por sección</h3>${rows(st.secBy, 1)}
   <div class="kv"><span>UID</span><span style="font-size:12px">${esc(u.uid)}</span></div>
   <h3>Historial de canjes</h3>${ws.length ? ws.map((w) => `<div class="card"><div class="row"><div><b>${esc(w.amount || "")}</b><div class="mu">${fdate(w.createdAt)}</div></div><span class="badge ${esc(w.status)}">${esc(w.status)}</span></div></div>`).join("") : `<p class="mu">Sin canjes todavía.</p>`}</div>`;
   document.body.appendChild(el);
+  const done = async () => { el.remove(); await loadAll(); render(); };
+  const upd = async (d) => { try { await updateDoc(doc(db, "users", uid), d); await done(); } catch (e) { alert("No se pudo guardar. Revisa las reglas de Firebase. " + e.message); } };
+  const amt = () => Math.round(Number($("#pa").value));
   $("#cl").onclick = () => el.remove();
+  $("#pg").onclick = () => amt() > 0 ? upd({ pts: (u.pts || 0) + amt() }) : alert("Escribe una cantidad mayor a 0.");
+  $("#pq").onclick = () => amt() > 0 ? upd({ pts: Math.max(0, (u.pts || 0) - amt()) }) : alert("Escribe una cantidad mayor a 0.");
+  $("#bl").onclick = () => upd({ blocked: !u.blocked });
+  $("#sv").onclick = () => {
+    const d = {};
+    el.querySelectorAll("input[data-k]").forEach((i) => { const t = i.dataset.t, v = i.value, n = t === "number" ? Number(v) : t === "boolean" ? v === "true" : v; if (n !== u[i.dataset.k] && !(t === "number" && isNaN(n))) d[i.dataset.k] = n; });
+    Object.keys(d).length ? upd(d) : alert("No cambiaste nada.");
+  };
+  $("#dl").onclick = async () => {
+    if (!confirm("¿Eliminar a este usuario? Se borra su ficha y sus puntos. Si abre la app otra vez, se crea una cuenta nueva con 0 puntos.")) return;
+    try { await deleteDoc(doc(db, "users", uid)); await done(); } catch (e) { alert("No se pudo eliminar. Revisa las reglas de Firebase. " + e.message); }
+  };
+}
+
+function viewUso() {
+  const sum = (f) => { const t = {}; Object.values(S).forEach((s) => Object.entries(s[f] || {}).forEach(([k, v]) => (t[k] = (t[k] || 0) + v))); return t; };
+  const bars = (o, sec) => { const e = Object.entries(o).sort((a, b) => b[1] - a[1]), m = Math.max(...e.map((x) => x[1]), 1), tot = e.reduce((t, x) => t + x[1], 0) || 1; return e.length ? e.map(([k, v]) => `<div style="margin:12px 0"><div class="row"><b>${esc(k)}</b><span class="mu">${sec ? fmin(v) : v + " pts"} · ${Math.round((v / tot) * 100)}%</span></div><div style="height:10px;border-radius:9px;background:var(--gl);margin-top:4px"><div style="height:10px;border-radius:9px;background:var(--g2);width:${Math.round((v / m) * 100)}%"></div></div></div>`).join("") : `<p class="mu">Todavía no hay datos. La app los llena cuando le agregues el registro de uso.</p>`; };
+  $("#body").innerHTML = `<div class="hero">${shield}<div><b>Uso de la app</b><span>${Object.keys(S).length} usuarios con datos</span></div></div>
+  <div class="card"><b>Dónde pasan más tiempo</b>${bars(sum("secBy"), 1)}</div>
+  <div class="card"><b>De dónde sacan los puntos</b>${bars(sum("ptsBy"), 0)}</div>`;
 }
 
 function viewGan() {
