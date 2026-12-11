@@ -275,8 +275,33 @@ function viewUso() {
   const sum = (f) => { const t = {}; Object.values(S).forEach((s) => Object.entries(s[f] || {}).forEach(([k, v]) => (t[k] = (t[k] || 0) + v))); return t; };
   const bars = (o, sec) => { const e = Object.entries(o).sort((a, b) => b[1] - a[1]), m = Math.max(...e.map((x) => x[1]), 1), tot = e.reduce((t, x) => t + x[1], 0) || 1; return e.length ? e.map(([k, v]) => `<div style="margin:12px 0"><div class="row"><b>${esc(k)}</b><span class="mu">${sec ? fmin(v) : v + " pts"} · ${Math.round((v / tot) * 100)}%</span></div><div style="height:10px;border-radius:9px;background:var(--gl);margin-top:4px"><div style="height:10px;border-radius:9px;background:var(--g2);width:${Math.round((v / m) * 100)}%"></div></div></div>`).join("") : `<p class="mu">Todavía no hay datos. La app los llena cuando le agregues el registro de uso.</p>`; };
   $("#body").innerHTML = `<div class="hero">${shield}<div><b>Uso de la app</b><span>${Object.keys(S).length} usuarios con datos</span></div></div>
+  <div class="card" id="dlbox"><b>Descargas</b><p class="mu">Cargando...</p></div>
   <div class="card"><b>Dónde pasan más tiempo</b>${bars(sum("secBy"), 1)}</div>
   <div class="card"><b>De dónde sacan los puntos</b>${bars(sum("ptsBy"), 0)}</div>`;
+  loadDl();
+}
+
+async function loadDl() {
+  const box = $("#dlbox"); if (!box) return;
+  let gh = null, rows = [];
+  try {
+    const r = await fetch("https://api.github.com/repos/mrgiraldo6-collab/mrgiraldo6-collab.github.io/releases");
+    const rel = await r.json();
+    if (!Array.isArray(rel)) throw new Error("x");
+    rows = rel.map((x) => [x.tag_name, (x.assets || []).filter((a) => /\.apk$/i.test(a.name)).reduce((t, a) => t + (a.download_count || 0), 0)]);
+    gh = rows.reduce((t, x) => t + x[1], 0);
+  } catch (e) { gh = null; }
+  const up = +ST("dl_uptodown", 0), ot = +ST("dl_otras", 0), tot = (gh || 0) + up + ot;
+  box.innerHTML = `<b>Descargas</b>
+  <div class="kv"><span>Página web (GitHub)</span><span>${gh == null ? "No se pudo leer" : gh}</span></div>
+  ${rows.map((x) => `<div class="mu" style="padding-left:12px">${esc(x[0])}: ${x[1]}</div>`).join("")}
+  <div class="mu" style="margin-top:10px">Uptodown (lo escribes tú)</div><input id="du" type="number" inputmode="numeric" value="${up || ""}" placeholder="0">
+  <div class="mu">Otras tiendas (lo escribes tú)</div><input id="do" type="number" inputmode="numeric" value="${ot || ""}" placeholder="0">
+  <button id="ds" class="s">Guardar</button>
+  <div class="kv" style="margin-top:10px"><span>Total de descargas</span><span>${tot}</span></div>
+  <div class="kv"><span>Usuarios registrados</span><span>${U.length}${tot ? " (" + Math.round((U.length / tot) * 100) + " por cada 100 descargas)" : ""}</span></div>
+  <p class="mu" style="margin:8px 0 0">Una descarga no es una instalación: cuenta repetidas y pruebas. Los números de tiendas los copias de su consola.</p>`;
+  $("#ds").onclick = () => { SS("dl_uptodown", $("#du").value || 0); SS("dl_otras", $("#do").value || 0); loadDl(); };
 }
 
 function viewGan() {
