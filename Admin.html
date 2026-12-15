@@ -107,10 +107,12 @@ async function loadAll() {
   ]);
   W = w.docs.map((d) => ({ id: d.id, ...d.data() }));
   U = u.docs.map((d) => ({ uid: d.id, ...d.data() }));
+  try { const t = await getDocs(collection(db, "wallet")); globalThis.WL = {}; t.docs.forEach((d) => (globalThis.WL[d.id] = d.data().offerEarned || 0)); } catch (e) { globalThis.WL = {}; }
   try { const t = await getDocs(collection(db, "stats")); S = {}; t.docs.forEach((d) => (S[d.id] = d.data())); } catch (e) { S = {}; }
 }
 
-const sus = (u) => (u.pts || 0) >= 3000 || W.some((w) => w.uid === u.uid && typeof w.adPts === "number" && w.adPts >= 300);
+const tot = (u) => (u.pts || 0) + Math.max(0, ((globalThis.WL || {})[String(u.uid).toLowerCase()] || 0) - (u.offerSpent || 0));
+const sus = (u) => tot(u) >= 3000 || W.some((w) => w.uid === u.uid && typeof w.adPts === "number" && w.adPts >= 300);
 const money = (a) => a.reduce((t, x) => t + (x.pts || 0) * 10, 0);
 
 function render() {
@@ -226,7 +228,7 @@ function viewUsr() {
   <input id="sq" placeholder="Buscar por nombre o UID" value="${esc(q)}">
   <div class="chips">${[["top", "Top"], ["hoy", "Activos hoy"], ["sosp", "Sospechosos"]].map((f) => `<button data-u="${f[0]}" class="${ufilt === f[0] ? "on" : ""} ${f[0] === "sosp" ? "red" : ""}">${f[1]}</button>`).join("")}</div>` +
     list.slice(0, 100).map((u) => `<div class="card ${sus(u) ? "warn" : ""}" data-uid="${esc(u.uid)}"><div class="row"><div class="l">${av(u.name)}<div><b>${esc(u.name || "Sin nombre")}</b>${sus(u) ? ` <span class="badge rechazado">REVISAR</span>` : ""}${u.blocked ? ` <span class="badge rechazado">BLOQUEADO</span>` : ""}
-    <div class="mu">Anuncios semana: ${u.adsWeek || 0} · Canjes: ${(u.withdrawals || []).length}</div></div></div><span class="badge">${u.pts || 0} pts</span></div></div>`).join("") +
+    <div class="mu">Anuncios semana: ${u.adsWeek || 0} · Canjes: ${(u.withdrawals || []).length}</div></div></div><span class="badge">${tot(u)} pts</span></div></div>`).join("") +
     `<p class="mu">Mostrando ${Math.min(list.length, 100)} de ${U.length}.</p>`;
   $("#sq").oninput = (e) => { q = e.target.value; viewUsr(); const i = $("#sq"); i.focus(); i.setSelectionRange(i.value.length, i.value.length); };
   document.querySelectorAll("[data-u]").forEach((b) => (b.onclick = () => { ufilt = b.dataset.u; viewUsr(); }));
@@ -240,7 +242,7 @@ function userDetail(uid) {
   const rows = (o, sec) => Object.keys(o || {}).length ? Object.entries(o).sort((a, b) => b[1] - a[1]).map(([k, v]) => `<div class="kv"><span>${esc(k)}</span><span>${sec ? fmin(v) : v + " pts"}</span></div>`).join("") : `<p class="mu">Sin datos todavía.</p>`;
   const el = document.createElement("div"); el.className = "sheet";
   el.innerHTML = `<div><div class="row"><b style="font-size:20px">Detalle de usuario</b><button class="o s" id="cl">Cerrar</button></div>
-  <div class="hero" style="margin-top:12px">${av(u.name)}<div><b>${esc(u.name || "Sin nombre")}</b><span>${u.pts || 0} pts</span></div></div>
+  <div class="hero" style="margin-top:12px">${av(u.name)}<div><b>${esc(u.name || "Sin nombre")}</b><span>${tot(u)} pts</span></div></div>
   ${u.blocked ? `<div class="flag bad">Usuario bloqueado: no puede ganar puntos ni pedir canjes.</div>` : ""}
   ${sus(u) ? `<div class="flag warn">Marcado para revisar: 3000 puntos o más, o canje con muchos puntos de anuncios.</div>` : ""}
   <h3>Dar o quitar puntos</h3><input id="pa" type="number" inputmode="numeric" placeholder="Cantidad de puntos">
@@ -311,8 +313,8 @@ function viewGan() {
   const vals = days.map((d) => money(W.filter((x) => x.status === "pagado" && dkey(x.processedAt) === d.toLocaleDateString("en-CA"))));
   const mx = Math.max(...vals, 1);
   $("#body").innerHTML = `<div class="hero">${shield}<div><span>Ganancia neta del mes</span><b style="font-size:30px">${cop(net)} COP</b><span>Ingresos ${cop(a + g)} − Pagos ${cop(cost)}</span></div></div>
-  <div class="card"><b>Ingresos del mes (los escribes tú)</b><div class="mu">AdMob y AdGem no se leen solos. Copia el valor de cada panel.</div>
-  <input id="ia" type="number" inputmode="numeric" placeholder="AdMob (COP)" value="${a || ""}"><input id="ig" type="number" inputmode="numeric" placeholder="AdGem (COP)" value="${g || ""}">
+  <div class="card"><b>Ingresos del mes (los escribes tú)</b><div class="mu">AdMob y Offerwall.GG no se leen solos. Copia el valor de cada panel.</div>
+  <input id="ia" type="number" inputmode="numeric" placeholder="AdMob (COP)" value="${a || ""}"><input id="ig" type="number" inputmode="numeric" placeholder="Offerwall.GG (COP)" value="${g || ""}">
   <button id="sv" style="width:100%">Guardar ingresos</button></div>
   <div class="stats" style="grid-template-columns:1fr 1fr"><div class="card"><div class="mu">Retiros pagados</div><div class="big" style="font-size:22px">${cop(cost)}</div><div class="mu">${paidM.length} canjes este mes</div></div>
   <div class="card"><div class="mu">Pendientes por pagar</div><div class="big" style="font-size:22px">${cop(money(W.filter((x) => x.status === "pendiente")))}</div></div></div>
