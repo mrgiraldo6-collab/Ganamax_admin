@@ -221,13 +221,13 @@ async function finish(w, status, el) {
 
 function viewUsr() {
   const nsus = U.filter(sus).length;
-  let list = U.filter((u) => !q || (u.uid + " " + (u.name || "")).toLowerCase().includes(q.toLowerCase()));
+  let list = U.filter((u) => !q || (u.uid + " " + (u.user || "") + " " + (u.name || "")).toLowerCase().includes(q.toLowerCase()));
   if (ufilt === "sosp") list = list.filter(sus); else if (ufilt === "hoy") list = list.filter((u) => u.day === today());
   list.sort((a, b) => (b.pts || 0) - (a.pts || 0));
   $("#body").innerHTML = `<div class="hero">${shield}<div><b>Gestión de Usuarios</b><span>${U.length} usuarios · ${nsus} sospechosos</span></div></div>
   <input id="sq" placeholder="Buscar por nombre o UID" value="${esc(q)}">
   <div class="chips">${[["top", "Top"], ["hoy", "Activos hoy"], ["sosp", "Sospechosos"]].map((f) => `<button data-u="${f[0]}" class="${ufilt === f[0] ? "on" : ""} ${f[0] === "sosp" ? "red" : ""}">${f[1]}</button>`).join("")}</div>` +
-    list.slice(0, 100).map((u) => `<div class="card ${sus(u) ? "warn" : ""}" data-uid="${esc(u.uid)}"><div class="row"><div class="l">${av(u.name)}<div><b>${esc(u.name || "Sin nombre")}</b>${sus(u) ? ` <span class="badge rechazado">REVISAR</span>` : ""}${u.blocked ? ` <span class="badge rechazado">BLOQUEADO</span>` : ""}
+    list.slice(0, 100).map((u) => `<div class="card ${sus(u) ? "warn" : ""}" data-uid="${esc(u.uid)}"><div class="row"><div class="l">${av(u.user || u.name)}<div><b>${esc(u.user || u.name || "Sin nombre")}</b>${sus(u) ? ` <span class="badge rechazado">REVISAR</span>` : ""}${u.blocked ? ` <span class="badge rechazado">BLOQUEADO</span>` : ""}
     <div class="mu">Anuncios semana: ${u.adsWeek || 0} · Canjes: ${(u.withdrawals || []).length}</div></div></div><span class="badge">${tot(u)} pts</span></div></div>`).join("") +
     `<p class="mu">Mostrando ${Math.min(list.length, 100)} de ${U.length}.</p>`;
   $("#sq").oninput = (e) => { q = e.target.value; viewUsr(); const i = $("#sq"); i.focus(); i.setSelectionRange(i.value.length, i.value.length); };
@@ -242,7 +242,7 @@ function userDetail(uid) {
   const rows = (o, sec) => Object.keys(o || {}).length ? Object.entries(o).sort((a, b) => b[1] - a[1]).map(([k, v]) => `<div class="kv"><span>${esc(k)}</span><span>${sec ? fmin(v) : v + " pts"}</span></div>`).join("") : `<p class="mu">Sin datos todavía.</p>`;
   const el = document.createElement("div"); el.className = "sheet";
   el.innerHTML = `<div><div class="row"><b style="font-size:20px">Detalle de usuario</b><button class="o s" id="cl">Cerrar</button></div>
-  <div class="hero" style="margin-top:12px">${av(u.name)}<div><b>${esc(u.name || "Sin nombre")}</b><span>${tot(u)} pts</span></div></div>
+  <div class="hero" style="margin-top:12px">${av(u.user || u.name)}<div><b>${esc(u.user || u.name || "Sin nombre")}</b><span>${tot(u)} pts</span></div></div>
   ${u.blocked ? `<div class="flag bad">Usuario bloqueado: no puede ganar puntos ni pedir canjes.</div>` : ""}
   ${sus(u) ? `<div class="flag warn">Marcado para revisar: 3000 puntos o más, o canje con muchos puntos de anuncios.</div>` : ""}
   <h3>Dar o quitar puntos</h3><input id="pa" type="number" inputmode="numeric" placeholder="Cantidad de puntos">
